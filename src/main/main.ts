@@ -214,6 +214,11 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  // Erros da interface vão para o arquivo de log, para ajudar a diagnosticar.
+  win.webContents.on('console-message', (_e, level, message, line, source) => {
+    if (level >= 2) logError('interface', `${message} (${path.basename(source)}:${line})`);
+  });
+  win.webContents.on('preload-error', (_e, file, err) => logError('preload ' + file, err));
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.on('closed', () => (win = null));
 }

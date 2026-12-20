@@ -1,6 +1,6 @@
 {
   "name": "central-de-jogos",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Biblioteca de jogos unificada para PC: importa ZIPs, instala, atualiza sem perder saves e abre os jogos.",
   "main": "dist/main/main.js",
   "private": true,
@@ -8,7 +8,8 @@
     "build": "tsc && node scripts/copy-assets.js",
     "start": "npm run build && electron .",
     "test": "npm run build && node test/installer.test.js && node test/sync.test.js && node test/zips.test.js && node test/cloud.test.js",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "npm run build && electron-builder --win",
+    "smoke": "npm run build && electron test/smoke"
   },
   "build": {
     "appId": "com.suacentral.jogos",

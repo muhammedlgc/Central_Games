@@ -1,4 +1,6 @@
 'use strict';
+// Tudo dentro de uma função: o Electron já cria uma variável global "api", e declarar outra no topo do script dava erro.
+(function () {
 const $ = (id) => document.getElementById(id);
 const api = window.api;
 
@@ -73,6 +75,9 @@ function cover(name) {
   t.textContent = (name.trim()[0] || '?').toUpperCase();
   return svg;
 }
+
+window.addEventListener('error', (e) => toast('Erro na interface: ' + e.message, 15000));
+window.addEventListener('unhandledrejection', (e) => toast('Erro na interface: ' + cleanError(e.reason || 'desconhecido'), 15000));
 
 /* ---------- barra de progresso global ---------- */
 function showBusy(text) { $('busy-text').textContent = text; $('busy-fill').style.width = '0'; $('busy').hidden = false; }
@@ -459,3 +464,4 @@ $('btn-zips-pick').addEventListener('click', async () => {
 $('btn-add').addEventListener('click', pickNew);
 $('btn-add-empty').addEventListener('click', pickNew);
 (async () => { await refreshAccount(); await refresh(); })();
+})();

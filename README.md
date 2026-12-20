@@ -62,6 +62,8 @@ src/renderer/           interface (HTML, CSS, JS)
 test/installer.test.js  teste: instalar, atualizar, desinstalar, preservar save, ZIP slip
 test/sync.test.js       teste: sincronização entre dois PCs, conflitos e vigia de processos
 test/zips.test.js       teste: pasta dos ZIPs (achar e mover)
+test/cloud.test.js      teste: a nuvem liga no Node 20 (o do Electron)
+test/smoke/             abre o app de verdade (Electron): tela, botões, importar, desinstalar, reinstalar (`npm run smoke`)
 ```
 
 ## Próximos passos

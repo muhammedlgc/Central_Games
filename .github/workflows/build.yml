@@ -29,6 +29,10 @@ jobs:
       - name: Conferir que a nuvem liga no Node 20 (o do Electron)
         run: node test/cloud.test.js
 
+      - name: Abrir o app de verdade e conferir que a tela e os botões funcionam
+        timeout-minutes: 3
+        run: npx electron test/smoke
+
       - name: Gerar o instalador
         run: npx electron-builder --win --publish never
 
