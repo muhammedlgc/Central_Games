@@ -26,6 +26,9 @@ jobs:
       - name: Compilar o app
         run: npm run build
 
+      - name: Conferir que a nuvem liga no Node 20 (o do Electron)
+        run: node test/cloud.test.js
+
       - name: Gerar o instalador
         run: npx electron-builder --win --publish never
 

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import WebSocket from 'ws';
 import { CloudApi, CloudSave } from './savesync';
 import { CloudGame } from './types';
 
@@ -62,14 +63,25 @@ export class Cloud implements CloudApi {
     this.storage = new SessionStorage(sessionFile, encrypt, decrypt);
   }
 
+  /** Motivo pelo qual a nuvem não pôde ser ligada (para mostrar ao usuário). */
+  lastError: string | null = null;
+
   configure(cfg: CloudConfig | null): void {
+    this.lastError = null;
     if (!cfg || !cfg.url || !cfg.key) {
       this.client = null;
       return;
     }
-    this.client = createClient(cfg.url, cfg.key, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: this.storage },
-    });
+    try {
+      this.client = createClient(cfg.url, cfg.key, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: this.storage },
+        // O Electron usa Node 20, que não tem WebSocket nativo: damos um.
+        realtime: { transport: WebSocket as unknown as never },
+      });
+    } catch (e) {
+      this.client = null;
+      this.lastError = String((e as Error).message ?? e);
+    }
   }
 
   get configured(): boolean {

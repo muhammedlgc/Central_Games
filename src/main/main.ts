@@ -19,11 +19,22 @@ let sync: SaveSync;
 let roots: Roots;
 let userData = '';
 let settingsFile = '';
+let logFile = '';
 let defaultZipsRoot = '';
 let cloudGames: CloudGame[] = [];
 const running = new Set<string>();
 
 /* ---------- utilidades ---------- */
+
+function logError(where: string, e: unknown): void {
+  const text = `[${new Date().toISOString()}] ${where}: ${(e as Error)?.stack ?? e}\n`;
+  try {
+    if (logFile) fs.appendFileSync(logFile, text);
+  } catch {
+    // sem log
+  }
+}
+
 
 function emit(channel: string, payload: unknown): void {
   win?.webContents.send(channel, payload);
@@ -296,7 +307,7 @@ function registerIpc(): void {
   });
 
   /* nuvem */
-  ipcMain.handle('auth:status', async () => ({ configured: cloud.configured, email: await cloud.email().catch(() => null) }));
+  ipcMain.handle('auth:status', async () => ({ configured: cloud.configured, email: await cloud.email().catch(() => null), error: cloud.lastError }));
 
   ipcMain.handle('auth:config', async (_e, url: string, key: string) => {
     fs.writeFileSync(path.join(userData, 'nuvem.json'), JSON.stringify({ url, key }));
@@ -375,8 +386,12 @@ if (!gotLock) {
     }
   });
 
+  process.on('uncaughtException', (e) => logError('erro inesperado', e));
+  process.on('unhandledRejection', (e) => logError('promessa rejeitada', e));
+
   app.whenReady().then(async () => {
     userData = app.getPath('userData');
+    logFile = path.join(userData, 'erros.log');
     settingsFile = path.join(userData, 'config.json');
     defaultZipsRoot = path.join(app.getPath('documents'), 'Central de Jogos', 'ZIPs');
     roots = {
@@ -384,10 +399,17 @@ if (!gotLock) {
       zipsRoot: loadSettings(settingsFile).zipsRoot || defaultZipsRoot,
       backupsRoot: path.join(userData, 'backups-saves'),
     };
-    fs.mkdirSync(roots.gamesRoot, { recursive: true });
 
+    // Qualquer falha na preparação NÃO pode impedir a janela de abrir.
+    const problems: string[] = [];
     lib = new Library(path.join(userData, 'biblioteca.json'));
-    lib.load();
+    try {
+      fs.mkdirSync(roots.gamesRoot, { recursive: true });
+      lib.load();
+    } catch (e) {
+      logError('biblioteca', e);
+      problems.push('Não consegui preparar a pasta dos jogos: ' + cleanMessage(e));
+    }
 
     const canEncrypt = safeStorage.isEncryptionAvailable();
     cloud = new Cloud(
@@ -395,13 +417,26 @@ if (!gotLock) {
       (s) => (canEncrypt ? safeStorage.encryptString(s) : Buffer.from(s, 'utf8')),
       (b) => (canEncrypt ? safeStorage.decryptString(b) : b.toString('utf8')),
     );
-    cloud.configure(loadCloudConfig());
+    try {
+      cloud.configure(loadCloudConfig());
+      if (cloud.lastError) {
+        logError('nuvem', cloud.lastError);
+        problems.push('A nuvem não pôde ser ligada: ' + cloud.lastError);
+      }
+    } catch (e) {
+      logError('nuvem', e);
+    }
     sync = new SaveSync({ cloud, backupsRoot: roots.backupsRoot, deviceName: os.hostname(), askConflict });
 
     registerIpc();
     createWindow();
+    if (problems.length) dialog.showErrorBox('Central de Jogos', problems.join('\n\n') + `\n\nDetalhes em: ${logFile}`);
 
-    if (cloud.configured && (await cloud.email().catch(() => null))) void afterLogin();
+    if (cloud.configured && (await cloud.email().catch(() => null))) void afterLogin().catch((e) => logError('afterLogin', e));
+  }).catch((e) => {
+    logError('inicialização', e);
+    dialog.showErrorBox('Central de Jogos não conseguiu iniciar', `${cleanMessage(e)}\n\nDetalhes em: ${logFile}`);
+    app.quit();
   });
 
   // Se um jogo estiver aberto, o app continua em segundo plano até enviar o save.
