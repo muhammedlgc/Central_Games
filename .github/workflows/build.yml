@@ -1,0 +1,38 @@
+# Gera o instalador do Windows automaticamente sempre que você enviar arquivos novos para o GitHub.
+name: Gerar instalador
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch: # permite rodar manualmente pelo botão "Run workflow"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Compilar o app
+        run: npm run build
+
+      - name: Gerar o instalador
+        run: npx electron-builder --win --publish never
+
+      - name: Publicar na aba Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Central de Jogos - versão ${{ github.run_number }}
+          body: Instalador gerado automaticamente. Baixe o arquivo Central-de-Jogos-Setup.exe abaixo.
+          files: release/Central-de-Jogos-Setup.exe

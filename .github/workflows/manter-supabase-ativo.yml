@@ -1,0 +1,23 @@
+# O Supabase grátis pausa o projeto depois de 1 semana sem uso.
+# Este fluxo faz uma consulta leve duas vezes por semana para isso não acontecer.
+name: Manter Supabase ativo
+
+on:
+  schedule:
+    - cron: '17 9 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar o projeto
+        run: |
+          URL=$(jq -r '.url // empty' supabase.config.json)
+          KEY=$(jq -r '.key // empty' supabase.config.json)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "supabase.config.json ainda está vazio; nada a fazer."
+            exit 0
+          fi
+          curl -sS "$URL/rest/v1/games?select=id&limit=1" -H "apikey: $KEY" -o /dev/null -w "Resposta do Supabase: HTTP %{http_code}\n"

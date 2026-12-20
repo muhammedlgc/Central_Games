@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central de Jogos</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Central de Jogos</h1>
+    <span class="count" id="count"></span>
+    <button class="btn ghost small" id="btn-zips" title="Pasta onde ficam os ZIPs dos jogos">Pasta dos ZIPs</button>
+    <div class="account">
+      <span id="account-email" class="account-email" hidden></span>
+      <button class="btn ghost small" id="btn-account">Entrar</button>
+    </div>
+    <button class="btn primary" id="btn-add">Adicionar jogo</button>
+  </header>
+
+  <main>
+    <section id="grid" class="grid" aria-live="polite"></section>
+    <div id="empty" class="empty" hidden>
+      <div class="empty-art" aria-hidden="true"></div>
+      <h2>Sua biblioteca está vazia</h2>
+      <p>Arraste um ZIP de jogo para cá ou escolha um arquivo. O jogo é extraído e fica pronto para jogar.</p>
+      <button class="btn primary" id="btn-add-empty">Escolher ZIP</button>
+    </div>
+  </main>
+
+  <div id="dropzone" class="dropzone" hidden>Solte o ZIP para adicionar o jogo</div>
+
+  <!-- Importar / atualizar -->
+  <dialog id="dlg-import">
+    <form method="dialog" id="form-import">
+      <h2 id="import-title">Adicionar jogo</h2>
+      <p class="file" id="import-file"></p>
+
+      <label id="row-update">Este ZIP é uma atualização de
+        <select id="f-update"></select>
+      </label>
+
+      <label id="row-name">Nome do jogo
+        <input id="f-name" type="text" autocomplete="off">
+      </label>
+
+      <label>Arquivo que abre o jogo
+        <select id="f-exe"></select>
+      </label>
+
+      <label>Pastas de save <small>uma por linha; aceita %APPDATA%</small>
+        <textarea id="f-saves" rows="3" placeholder="%APPDATA%\NomeDoJogo"></textarea>
+      </label>
+      <button type="button" class="btn ghost small" id="btn-add-save">Escolher pasta de save</button>
+
+      <p class="hint" id="import-hint"></p>
+      <div class="progress" id="progress" hidden><div id="progress-bar"></div><span id="progress-text"></span></div>
+      <p class="error" id="import-error" hidden></p>
+
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-import-cancel">Cancelar</button>
+        <button type="submit" class="btn primary" id="btn-import-ok">Instalar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pastas de save de um jogo existente -->
+  <dialog id="dlg-saves">
+    <form method="dialog" id="form-saves">
+      <h2 id="saves-title">Pastas de save</h2>
+      <label>Uma pasta por linha
+        <textarea id="s-saves" rows="4"></textarea>
+      </label>
+      <button type="button" class="btn ghost small" id="btn-saves-pick">Escolher pasta</button>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-saves-cancel">Cancelar</button>
+        <button type="submit" class="btn primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Remover -->
+  <dialog id="dlg-remove">
+    <form method="dialog" id="form-remove">
+      <h2 id="remove-title">Remover jogo</h2>
+      <p>Seus saves (neste PC e na nuvem) e os backups não serão apagados. Com a conta ligada, o jogo continua na sua lista como "Só na nuvem".</p>
+      <label class="check"><input type="checkbox" id="r-files"> Apagar também os arquivos do jogo deste PC</label>
+      <label class="check"><input type="checkbox" id="r-zip"> Apagar também o ZIP da pasta dos ZIPs</label>
+      <p class="hint" id="r-zip-hint">Se essa pasta for do Google Drive, o ZIP some do Drive e de todos os seus PCs.</p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-remove-cancel">Cancelar</button>
+        <button type="submit" class="btn danger">Remover</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Entrar / criar conta -->
+  <dialog id="dlg-auth">
+    <form method="dialog" id="form-auth">
+      <h2>Sua conta na nuvem</h2>
+      <p class="hint">Com a conta, seus saves ficam guardados na nuvem e aparecem em qualquer PC onde você entrar.</p>
+      <label>E-mail
+        <input id="a-email" type="text" autocomplete="username" inputmode="email">
+      </label>
+      <label>Senha <small>mínimo de 6 caracteres</small>
+        <input id="a-pass" type="password" autocomplete="current-password">
+      </label>
+      <p class="error" id="auth-error" hidden></p>
+      <p class="hint" id="auth-info" hidden></p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-auth-config">Configurar nuvem</button>
+        <button type="button" class="btn ghost" id="btn-auth-cancel">Fechar</button>
+        <button type="button" class="btn" id="btn-signup">Criar conta</button>
+        <button type="submit" class="btn primary" id="btn-signin">Entrar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Endereço e chave do Supabase -->
+  <dialog id="dlg-config">
+    <form method="dialog" id="form-config">
+      <h2>Configurar nuvem</h2>
+      <p class="hint">Cole o endereço e a chave pública do seu projeto no Supabase (Project Settings, aba API Keys). Nunca use a chave service_role.</p>
+      <label>Endereço do projeto <small>Project URL</small>
+        <input id="c-url" type="text" placeholder="https://xxxx.supabase.co" autocomplete="off">
+      </label>
+      <label>Chave pública <small>Publishable key</small>
+        <input id="c-key" type="text" placeholder="sb_publishable_..." autocomplete="off">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-config-cancel">Cancelar</button>
+        <button type="submit" class="btn primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pasta dos ZIPs -->
+  <dialog id="dlg-zips">
+    <form method="dialog" id="form-zips">
+      <h2>Pasta dos ZIPs</h2>
+      <p class="hint">Aqui ficam as cópias dos ZIPs para reinstalar os jogos. Escolha uma pasta <strong>dentro do Google Drive</strong> (pelo Google Drive para computador), por exemplo <em>Meu Drive\Central de Jogos\ZIPs</em>. Em outro PC, escolha a mesma pasta e os jogos da sua conta aparecem prontos para instalar.</p>
+      <p class="file" id="z-current"></p>
+      <label class="check"><input type="checkbox" id="z-move" checked> Levar para a nova pasta os ZIPs que já estão guardados</label>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="btn-zips-cancel">Fechar</button>
+        <button type="button" class="btn primary" id="btn-zips-pick">Escolher pasta…</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="busy" class="busy" hidden><span id="busy-text"></span><div class="busy-bar"><div id="busy-fill"></div></div></div>
+  <div id="toast" class="toast" hidden></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
