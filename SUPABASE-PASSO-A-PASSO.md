@@ -21,6 +21,8 @@ Você faz isso uma vez só. Leva uns 10 minutos e é tudo no navegador.
 ## 3. Facilitar o cadastro (opcional)
 Em **Authentication**, na parte de login por e-mail, você pode desligar **Confirm email**. Assim a conta funciona na hora. Se não desligar, tudo bem: o Supabase manda um e-mail e você confirma nele antes de entrar.
 
+> **Sobre o link do e-mail:** o link de confirmação leva a uma página `localhost` que dá erro no navegador. Isso é normal (o Supabase não sabe o endereço de um app de computador): a conta já foi confirmada no clique. Cada link só vale uma vez, e alguns leitores de e-mail "clicam" sozinhos, por isso o segundo clique pode mostrar "link expirado". Para nunca precisar disso, desligue **Confirm email** (passo 3).
+
 ## 4. Pegar o endereço e a chave
 1. Abra **Project Settings** e depois **API Keys** (ou "API").
 2. Copie:
@@ -54,3 +56,6 @@ Esse mesmo arquivo é usado pelo fluxo **Manter Supabase ativo**, que consulta o
 - **Ao fechar o jogo:** se o save mudou, ele é enviado como uma nova versão.
 - **Sem internet:** o jogo abre normalmente e o save é enviado na próxima vez.
 - Se você fechar a janela do app com o jogo aberto, o app continua em segundo plano só até enviar o save.
+
+## Depois de criar a sua conta: feche o cadastro
+O endereço e a chave pública ficam dentro do app. Para ninguém mais criar contas no seu projeto (e gastar seu 1 GB grátis), desligue **Allow new users to sign up** em **Authentication**, na parte de configurações de login. Você continua entrando normalmente, e novas contas só podem ser criadas por você no painel.

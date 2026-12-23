@@ -20,6 +20,17 @@ Tudo por cliques, sem digitar comandos.
 2. Na pasta do repositório, apague tudo **menos `.git`** e cole o conteúdo do ZIP novo. Assim os arquivos removidos também somem do GitHub.
 3. No GitHub Desktop: Summary, **Commit to main**, **Push origin**. Em uns 5 minutos sai uma nova versão em **Releases**. Instale por cima: sua biblioteca e seus saves não são apagados.
 
+## Atualização automática do app (a partir da versão 0.3)
+
+Depois que a versão 0.3 estiver instalada, o app **procura sozinho versões novas** ao abrir (e a cada 4 horas), baixa em segundo plano e avisa no topo da janela. Clique em **Reiniciar e atualizar**, ou apenas feche o app: a atualização é instalada ao fechar. Para forçar a procura, clique no número da versão (por exemplo `v0.3.12`), no topo.
+
+Cada envio ao GitHub que fica verde em **Actions** vira uma versão nova, numerada sozinha.
+
+**Requisito: o repositório precisa ser público.** O app consulta as versões no GitHub sem senha, e isso só funciona em repositório público (Settings › General › Danger Zone › Change visibility › Make public).
+- O que fica visível: o código do app e o endereço/chave **pública** do Supabase. Não há senhas nem chaves secretas no projeto, e os jogos, ZIPs e saves não vão para o GitHub.
+- Depois de criar sua conta no app, desligue o cadastro de novas contas no Supabase (veja o fim do SUPABASE-PASSO-A-PASSO.md).
+- Se preferir manter privado, o app não consegue se atualizar sozinho: continue baixando o instalador em Releases.
+
 ## Alternativa: pelo navegador
 No repositório, **Add file → Upload files**, arraste o conteúdo do ZIP e clique em **Commit changes**. Arquivos que foram removidos numa atualização continuam lá até você excluí-los à mão.
 

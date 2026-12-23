@@ -50,6 +50,8 @@ export async function moveZips(lib: Library, newRoot: string, removeOld: boolean
 
 export interface Settings {
   zipsRoot?: string;
+  /** O usuário disse "agora não" para a sugestão de usar o Google Drive/MEGA. */
+  cloudPromptDismissed?: boolean;
 }
 
 export function loadSettings(file: string): Settings {
@@ -63,4 +65,58 @@ export function loadSettings(file: string): Settings {
 export function saveSettings(file: string, s: Settings): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
+}
+
+/* ---------- achar o Google Drive / MEGA neste PC ---------- */
+
+export interface CloudFolder {
+  kind: 'drive' | 'mega';
+  label: string;
+  /** Pasta sincronizada (ex.: G:\\Meu Drive). */
+  root: string;
+  /** Onde os ZIPs ficam: <pasta sincronizada>\\Central de Jogos\\ZIPs. */
+  target: string;
+}
+
+const DRIVE_NAMES = ['Meu Drive', 'My Drive', 'Mi unidad', 'Mon Drive', 'Mein Laufwerk', 'Il mio Drive'];
+
+export interface Candidate {
+  kind: 'drive' | 'mega';
+  label: string;
+  root: string;
+}
+
+/** Lugares onde o Google Drive para computador e o MEGA costumam criar a pasta sincronizada. */
+export function candidateRoots(o: { platform: string; home: string; documents: string }): Candidate[] {
+  const out: Candidate[] = [];
+  if (o.platform === 'win32') {
+    // O Google Drive para computador cria uma unidade virtual (normalmente G:) com a pasta "Meu Drive".
+    for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+      for (const name of DRIVE_NAMES) out.push({ kind: 'drive', label: `Google Drive (${letter}:)`, root: `${letter}:\\${name}` });
+    }
+  }
+  // Modo "espelhar arquivos": uma pasta normal dentro do perfil.
+  for (const name of [...DRIVE_NAMES, 'Google Drive']) out.push({ kind: 'drive', label: 'Google Drive', root: path.join(o.home, name) });
+  for (const base of [o.home, o.documents]) {
+    out.push({ kind: 'mega', label: 'MEGA', root: path.join(base, 'MEGA') });
+  }
+  out.push({ kind: 'mega', label: 'MEGA', root: path.join(o.home, 'MEGAsync') });
+  return out;
+}
+
+export function detectCloudFolders(candidates: Candidate[]): CloudFolder[] {
+  const found: CloudFolder[] = [];
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    const key = path.resolve(c.root).toLowerCase();
+    if (seen.has(key)) continue;
+    try {
+      if (!fs.statSync(c.root).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    seen.add(key);
+    found.push({ ...c, target: path.join(c.root, 'Central de Jogos', 'ZIPs') });
+  }
+  return found.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'drive' ? -1 : 1));
 }

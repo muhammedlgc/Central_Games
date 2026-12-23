@@ -30,6 +30,9 @@ Biblioteca de jogos para PC: você importa ZIPs, o app extrai, mantém a bibliot
 - Instalar e desinstalar: o ZIP é copiado para a **pasta dos ZIPs** (padrão `Documentos\Central de Jogos\ZIPs`; troque no botão do topo para uma pasta do Google Drive, assim os ZIPs ficam na nuvem). Desinstalar apaga só os arquivos do jogo (saves ficam) e "Instalar" reinstala a partir da cópia.
 - Conta (Supabase): login por e-mail e senha. Os jogos da conta aparecem em qualquer PC como "Só na nuvem" até você instalar com o ZIP.
 - Sincronização de saves: ao abrir, baixa o save mais novo da nuvem (pergunta se os dois lados mudaram); ao fechar, envia a nova versão. Guarda as 5 últimas versões por jogo.
+- O app acha sozinho o Google Drive (e o MEGA) neste PC e oferece guardar os ZIPs lá com um clique (botão "Usar meu Google Drive").
+- Vários saves por jogo: pastas e arquivos soltos, configuráveis a qualquer momento em **Pastas de save** (lista com Adicionar pasta, Adicionar arquivo, Abrir e Remover). Tudo é enviado junto, e outro PC liga as pastas pelo nome.
+- Atualização automática pelo GitHub Releases (repositório público): aviso no topo e instalação ao fechar.
 - Detecta que o jogo fechou vigiando todos os processos dentro da pasta do jogo (funciona com launchers que abrem outro programa).
 - Proteção contra ZIP malicioso que tente gravar fora da pasta do jogo.
 
@@ -62,6 +65,7 @@ src/renderer/           interface (HTML, CSS, JS)
 test/installer.test.js  teste: instalar, atualizar, desinstalar, preservar save, ZIP slip
 test/sync.test.js       teste: sincronização entre dois PCs, conflitos e vigia de processos
 test/zips.test.js       teste: pasta dos ZIPs (achar e mover)
+test/multisave.test.js  teste: vários saves (pastas e arquivos) e ligação entre PCs
 test/cloud.test.js      teste: a nuvem liga no Node 20 (o do Electron)
 test/smoke/             abre o app de verdade (Electron): tela, botões, importar, desinstalar, reinstalar (`npm run smoke`)
 ```

@@ -1,13 +1,13 @@
 {
   "name": "central-de-jogos",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Biblioteca de jogos unificada para PC: importa ZIPs, instala, atualiza sem perder saves e abre os jogos.",
   "main": "dist/main/main.js",
   "private": true,
   "scripts": {
     "build": "tsc && node scripts/copy-assets.js",
     "start": "npm run build && electron .",
-    "test": "npm run build && node test/installer.test.js && node test/sync.test.js && node test/zips.test.js && node test/cloud.test.js",
+    "test": "npm run build && node test/installer.test.js && node test/sync.test.js && node test/zips.test.js && node test/multisave.test.js && node test/cloud.test.js",
     "dist": "npm run build && electron-builder --win",
     "smoke": "npm run build && electron test/smoke"
   },
@@ -25,10 +25,19 @@
     "artifactName": "Central-de-Jogos-Setup.exe",
     "directories": {
       "output": "release"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "muhammedlgc",
+        "repo": "Central",
+        "releaseType": "release"
+      }
+    ]
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
+    "electron-updater": "^6.8.11",
     "ws": "^8.23.4",
     "yauzl": "^3.2.0",
     "yazl": "^3.3.1"

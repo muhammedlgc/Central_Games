@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Library } = require('../dist/main/library');
-const { findZip, moveZips, checkWritable, zipName, loadSettings, saveSettings } = require('../dist/main/zips');
+const { findZip, moveZips, checkWritable, zipName, loadSettings, saveSettings, candidateRoots, detectCloudFolders } = require('../dist/main/zips');
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cj-zips-'));
@@ -43,6 +43,26 @@ const { findZip, moveZips, checkWritable, zipName, loadSettings, saveSettings } 
   assert.deepStrictEqual(loadSettings(cfg), {});
   saveSettings(cfg, { zipsRoot: drive });
   assert.strictEqual(loadSettings(cfg).zipsRoot, drive);
+
+  // Achar o Google Drive e o MEGA neste PC
+  const win = candidateRoots({ platform: 'win32', home: 'C:\\Users\\Eu', documents: 'C:\\Users\\Eu\\Documents' });
+  assert.ok(win.some((c) => c.kind === 'drive' && c.root === 'G:\\Meu Drive'), 'unidade G: com Meu Drive');
+  assert.ok(win.some((c) => c.kind === 'mega' && c.root === path.join('C:\\Users\\Eu\\Documents', 'MEGA')), 'MEGA em Documentos');
+  assert.ok(!candidateRoots({ platform: 'linux', home: '/h', documents: '/h/d' }).some((c) => /^[A-Z]:/.test(c.root)), 'sem letras de unidade fora do Windows');
+
+  const gd = path.join(tmp, 'G', 'Meu Drive'), mega = path.join(tmp, 'MEGA');
+  fs.mkdirSync(gd, { recursive: true }); fs.mkdirSync(mega, { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'arquivo-nao-pasta'), 'x');
+  const found = detectCloudFolders([
+    { kind: 'mega', label: 'MEGA', root: mega },
+    { kind: 'drive', label: 'Google Drive (G:)', root: gd },
+    { kind: 'drive', label: 'Google Drive', root: gd },                               // repetido
+    { kind: 'drive', label: 'Google Drive (H:)', root: path.join(tmp, 'H', 'Meu Drive') }, // não existe
+    { kind: 'drive', label: 'x', root: path.join(tmp, 'arquivo-nao-pasta') },           // é arquivo
+  ]);
+  assert.deepStrictEqual(found.map((f) => f.kind), ['drive', 'mega'], 'Drive primeiro, sem repetidos nem inexistentes');
+  assert.strictEqual(found[0].target, path.join(gd, 'Central de Jogos', 'ZIPs'));
+  assert.strictEqual(await checkWritable(found[0].target), null, 'a pasta de destino pode ser criada');
 
   console.log('OK: pasta dos ZIPs passou');
 })().catch((e) => { console.error(e); process.exit(1); });

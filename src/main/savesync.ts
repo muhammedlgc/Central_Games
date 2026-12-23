@@ -11,6 +11,8 @@ import { Game } from './types';
 export const MAX_SAVE_BYTES = 49 * 1024 * 1024;
 const MAX_HASH_BYTES = 300 * 1024 * 1024;
 const KEEP_VERSIONS = 5;
+/** Prefixo dos saves que são um arquivo único (e não uma pasta). */
+const FILE_PREFIX = '@arquivo/';
 
 export interface CloudSave {
   id: string;
@@ -64,7 +66,14 @@ async function collectFiles(dirs: string[], installDir: string): Promise<SaveFil
   const out: SaveFile[] = [];
   for (let i = 0; i < dirs.length; i++) {
     const root = resolveSaveDir(dirs[i], installDir);
-    if (fs.existsSync(root) && (await fs.promises.stat(root)).isDirectory()) await walk(root, '', i, out);
+    let st: fs.Stats;
+    try {
+      st = await fs.promises.stat(root);
+    } catch {
+      continue; // ainda não existe
+    }
+    if (st.isDirectory()) await walk(root, '', i, out);
+    else if (st.isFile()) out.push({ index: i, rel: FILE_PREFIX + path.basename(root), abs: root, size: st.size }); // save em um arquivo só
   }
   return out.sort((a, b) => a.index - b.index || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
@@ -78,10 +87,11 @@ function sha256File(file: string): Promise<string> {
 
 async function hashFiles(files: SaveFile[]): Promise<string | null> {
   if (files.length === 0) return null;
-  if (files.reduce((s, f) => s + f.size, 0) > MAX_HASH_BYTES) throw new Error('A pasta de save é grande demais para sincronizar.');
-  const all = crypto.createHash('sha256');
-  for (const f of files) all.update(`${f.index}/${f.rel}:${f.size}:${await sha256File(f.abs)}\n`);
-  return all.digest('hex');
+  if (files.reduce((t, f) => t + f.size, 0) > MAX_HASH_BYTES) throw new Error('Os saves são grandes demais para sincronizar.');
+  // Só o conteúdo conta (nome relativo, tamanho e hash): não depende da ordem nem do caminho das pastas neste PC.
+  const lines: string[] = [];
+  for (const f of files) lines.push(`${f.rel}:${f.size}:${await sha256File(f.abs)}`);
+  return crypto.createHash('sha256').update(lines.sort().join('\n')).digest('hex');
 }
 
 /** Impressão digital do conteúdo dos saves. null = não há nenhum arquivo de save. */
@@ -98,15 +108,64 @@ export async function packSaves(
   if (!contentHash) return null;
   const zip = new yazl.ZipFile();
   for (const f of files) zip.addFile(f.abs, `${f.index}/${f.rel}`);
-  zip.addBuffer(Buffer.from(JSON.stringify({ app: 'central-de-jogos', contentHash, dirs: dirs.length })), 'manifest.json');
+  zip.addBuffer(Buffer.from(JSON.stringify({ app: 'central-de-jogos', contentHash, dirs })), 'manifest.json');
   zip.end();
   const chunks: Buffer[] = [];
   for await (const c of zip.outputStream) chunks.push(c as Buffer);
   return { data: Buffer.concat(chunks), contentHash };
 }
 
-/** Escreve o conteúdo do save nas pastas deste PC. Só cria/sobrescreve; nunca apaga. */
-export async function unpackSaves(data: Buffer, dirs: string[], installDir: string): Promise<void> {
+function normDir(d: string): string {
+  return d.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** Lê a lista de pastas que o pacote de save guardava (na ordem em que foi criado). */
+async function readPackDirs(data: Buffer): Promise<string[] | null> {
+  const zf = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.fromBuffer(data, { lazyEntries: true }, (err, z) => (err || !z ? reject(err) : resolve(z))),
+  );
+  return new Promise((resolve, reject) => {
+    let found = false;
+    zf.on('error', reject);
+    zf.on('end', () => !found && resolve(null));
+    zf.on('entry', (entry: yauzl.Entry) => {
+      if (entry.fileName !== 'manifest.json') return zf.readEntry();
+      found = true;
+      zf.openReadStream(entry, (err, stream) => {
+        if (err || !stream) return reject(err);
+        const chunks: Buffer[] = [];
+        stream.on('data', (c) => chunks.push(c));
+        stream.on('end', () => {
+          try {
+            const m = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            resolve(Array.isArray(m.dirs) ? m.dirs.map(String) : null);
+          } catch {
+            resolve(null);
+          }
+          zf.close();
+        });
+      });
+    });
+    zf.readEntry();
+  });
+}
+
+/**
+ * Escreve o conteúdo do save nas pastas deste PC. Só cria/sobrescreve; nunca apaga.
+ * As pastas do pacote são ligadas às deste PC pelo nome (ou pela posição, se a quantidade for igual).
+ * Devolve quantos arquivos ficaram sem pasta correspondente.
+ */
+export async function unpackSaves(data: Buffer, dirs: string[], installDir: string): Promise<{ skipped: number }> {
+  const packDirs = await readPackDirs(data);
+  const map: number[] = [];
+  const count = packDirs ? packDirs.length : dirs.length;
+  for (let i = 0; i < count; i++) {
+    let j = packDirs ? dirs.findIndex((d) => normDir(d) === normDir(packDirs[i])) : i;
+    if (j < 0 && packDirs && packDirs.length === dirs.length) j = i;
+    map.push(j);
+  }
+
+  let skipped = 0;
   const zf = await new Promise<yauzl.ZipFile>((resolve, reject) =>
     yauzl.fromBuffer(data, { lazyEntries: true }, (err, z) => (err || !z ? reject(err) : resolve(z))),
   );
@@ -115,10 +174,16 @@ export async function unpackSaves(data: Buffer, dirs: string[], installDir: stri
     zf.on('end', resolve);
     zf.on('entry', (entry: yauzl.Entry) => {
       const m = /^(\d+)\/(.+)$/.exec(entry.fileName);
-      if (!m || entry.fileName.endsWith('/') || Number(m[1]) >= dirs.length) return zf.readEntry();
+      if (!m || entry.fileName.endsWith('/')) return zf.readEntry();
+      const j = map[Number(m[1])];
+      if (j === undefined || j < 0) {
+        skipped++;
+        return zf.readEntry();
+      }
       let target: string;
       try {
-        target = safeJoin(resolveSaveDir(dirs[Number(m[1])], installDir), m[2]);
+        const root = resolveSaveDir(dirs[j], installDir);
+        target = m[2].startsWith(FILE_PREFIX) ? root : safeJoin(root, m[2]);
       } catch (e) {
         return reject(e);
       }
@@ -142,6 +207,7 @@ export async function unpackSaves(data: Buffer, dirs: string[], installDir: stri
     });
     zf.readEntry();
   });
+  return { skipped };
 }
 
 /* ---------- decisões (funções puras, fáceis de testar) ---------- */
@@ -188,7 +254,7 @@ export class SaveSync {
   }
 
   /** Chamar antes de abrir o jogo. */
-  async beforePlay(game: Game): Promise<{ game: Game; outcome: PullOutcome }> {
+  async beforePlay(game: Game): Promise<{ game: Game; outcome: PullOutcome; skipped?: number }> {
     if (game.saveDirs.length === 0) return { game, outcome: 'nothing' };
     const cloud = await this.deps.cloud.latestSave(game.id);
     const localHash = await hashSaves(game.saveDirs, game.installDir);
@@ -205,9 +271,9 @@ export class SaveSync {
 
     const data = await this.deps.cloud.downloadSave(cloud);
     await backupSaves(this.deps.backupsRoot, game.id, game.saveDirs, game.installDir);
-    await unpackSaves(data, game.saveDirs, game.installDir);
+    const { skipped } = await unpackSaves(data, game.saveDirs, game.installDir);
     const after = await hashSaves(game.saveDirs, game.installDir);
-    return { game: this.withSync(game, cloud, after), outcome: 'downloaded' };
+    return { game: this.withSync(game, cloud, after), outcome: 'downloaded', skipped };
   }
 
   /** Chamar depois que o jogo fechar. */

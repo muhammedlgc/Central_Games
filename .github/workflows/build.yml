@@ -23,6 +23,11 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Numerar a versão automaticamente (3.0 vira 3.0.<número do build>)
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p=require('./package.json');const [a,b]=p.version.split('.');p.version=a+'.'+b+'.'+process.env.GITHUB_RUN_NUMBER;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Versão desta build: '+p.version)"
+
       - name: Compilar o app
         run: npm run build
 
@@ -33,13 +38,7 @@ jobs:
         timeout-minutes: 3
         run: npx electron test/smoke
 
-      - name: Gerar o instalador
-        run: npx electron-builder --win --publish never
-
-      - name: Publicar na aba Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Central de Jogos - versão ${{ github.run_number }}
-          body: Instalador gerado automaticamente. Baixe o arquivo Central-de-Jogos-Setup.exe abaixo.
-          files: release/Central-de-Jogos-Setup.exe
+      - name: Gerar e publicar o instalador (o app instalado se atualiza sozinho a partir daqui)
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

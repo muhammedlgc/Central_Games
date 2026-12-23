@@ -14,6 +14,7 @@ let removeTarget = null;
 /* ---------- utilidades ---------- */
 function el(tag, props = {}, ...children) {
   const n = document.createElement(tag);
+  if (tag === 'button') n.type = 'button'; // dentro de um formulário, botão sem tipo enviaria o formulário
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') n.className = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
@@ -79,6 +80,62 @@ function cover(name) {
 window.addEventListener('error', (e) => toast('Erro na interface: ' + e.message, 15000));
 window.addEventListener('unhandledrejection', (e) => toast('Erro na interface: ' + cleanError(e.reason || 'desconhecido'), 15000));
 
+/* ---------- editor de saves: vários caminhos, pastas ou arquivos ---------- */
+function saveEditor(root) {
+  let dirs = [];
+  let gameId = null;
+  let info = [];
+  const norm = (d) => d.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const pretty = (d) => d.replace(/^\{game\}[\\/]?/i, 'Pasta do jogo › ').replace(/[\\/]+/g, ' › ').replace(/ › $/, '');
+
+  const list = el('div', { class: 'save-list' });
+  const input = el('input', { type: 'text', placeholder: 'ou digite o caminho, ex.: %APPDATA%\\NomeDoJogo', autocomplete: 'off' });
+
+  function add(p) {
+    const v = (p || '').trim();
+    if (!v || dirs.some((d) => norm(d) === norm(v))) return;
+    dirs.push(v);
+    reload();
+  }
+  function remove(i) { dirs.splice(i, 1); reload(); }
+
+  async function reload() {
+    info = gameId && dirs.length ? await api.inspectSaves(gameId, dirs).catch(() => []) : [];
+    draw();
+  }
+
+  function draw() {
+    list.replaceChildren();
+    if (dirs.length === 0) list.append(el('div', { class: 'save-empty' }, 'Nenhuma pasta ou arquivo de save ainda.'));
+    dirs.forEach((d, i) => {
+      const st = info[i];
+      const row = el('div', { class: 'save-row' }, el('span', { class: 'save-path', title: d }, pretty(d)));
+      if (st && st.exists === true) row.append(tag(st.isFile ? 'arquivo encontrado' : 'pasta encontrada', 'ok'));
+      else if (st && st.exists === false) row.append(tag('ainda não existe'));
+      if (gameId && st && st.exists) row.append(el('button', { class: 'btn small ghost', onclick: () => api.openSave(gameId, d).catch((e) => toast(cleanError(e))) }, 'Abrir'));
+      row.append(el('button', { class: 'btn small ghost', 'aria-label': 'Remover ' + d, onclick: () => remove(i) }, 'Remover'));
+      list.append(row);
+    });
+  }
+
+  const addTyped = () => { add(input.value); input.value = ''; };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } });
+
+  root.replaceChildren(
+    list,
+    el('div', { class: 'save-add' },
+      el('button', { class: 'btn small', onclick: async () => add(await api.pickDir('Escolha a pasta de save')) }, 'Adicionar pasta'),
+      el('button', { class: 'btn small', onclick: async () => add(await api.pickFile()) }, 'Adicionar arquivo'),
+    ),
+    el('div', { class: 'save-typed' }, input, el('button', { class: 'btn small ghost', onclick: addTyped }, 'Adicionar')),
+  );
+  draw();
+  return {
+    get: () => dirs.slice(),
+    set: (newDirs, id) => { dirs = [...newDirs]; gameId = id || null; reload(); },
+  };
+}
+
 /* ---------- barra de progresso global ---------- */
 function showBusy(text) { $('busy-text').textContent = text; $('busy-fill').style.width = '0'; $('busy').hidden = false; }
 function hideBusy() { $('busy').hidden = true; }
@@ -90,6 +147,9 @@ function setProgress(done, total, file) {
   if (!$('busy').hidden) $('busy-text').textContent = `${$('busy-text').dataset.base || ''} ${done}/${total}`.trim();
 }
 api.onProgress((p) => setProgress(p.done, p.total, p.file));
+
+const importSaves = saveEditor($('imp-saves'));
+const gameSaves = saveEditor($('gs-saves'));
 
 /* ---------- conta ---------- */
 async function refreshAccount() {
@@ -145,7 +205,7 @@ $('btn-signup').addEventListener('click', async () => {
       await refresh();
       toast('Conta criada. Você já está dentro.');
     } else {
-      $('auth-info').textContent = 'Conta criada. Abra o e-mail que o Supabase enviou, confirme, e depois clique em Entrar.';
+      $('auth-info').textContent = 'Conta criada. Abra o e-mail que o Supabase enviou e clique no link de confirmação. Se o navegador mostrar um erro (localhost), pode ignorar: a conta já fica confirmada. Depois volte aqui e clique em Entrar.';
       $('auth-info').hidden = false;
     }
   } catch (e) { $('auth-error').textContent = cleanError(e); $('auth-error').hidden = false; }
@@ -312,7 +372,7 @@ async function openImport(zipPath, updateId, cloudGame) {
   exe.replaceChildren();
   for (const c of inspection.exeCandidates) exe.append(el('option', { value: c }, c));
 
-  $('f-saves').value = cloudGame ? cloudGame.saveDirs.join('\n') : '';
+  importSaves.set(cloudGame ? cloudGame.saveDirs : [], null);
   syncImportMode();
   $('dlg-import').showModal();
 }
@@ -325,7 +385,7 @@ function syncImportMode() {
   $('row-name').hidden = !!g;
   $('import-title').textContent = cloud ? `Instalar ${cloud.name}` : g ? `Atualizar ${g.name}` : 'Adicionar jogo';
   $('btn-import-ok').textContent = g ? 'Atualizar' : 'Instalar';
-  if (g) $('f-saves').value = g.saveDirs.join('\n');
+  if (g) importSaves.set(g.saveDirs, null);
   if (wantExe && [...exe.options].some((o) => o.value.toLowerCase() === wantExe.toLowerCase())) exe.value = wantExe;
   $('import-hint').textContent = cloud
     ? 'Este jogo já está na sua conta. Ao abrir, o save da nuvem é baixado para este PC.'
@@ -347,7 +407,7 @@ $('form-import').addEventListener('submit', async (ev) => {
     zipPath: pending.zipPath,
     name: $('f-name').value,
     exe: $('f-exe').value,
-    saveDirs: $('f-saves').value.split('\n').map((s) => s.trim()).filter(Boolean),
+    saveDirs: importSaves.get(),
     updateGameId: pending.cloud ? undefined : $('f-update').value || undefined,
     cloudGameId: pending.cloud ? pending.cloud.id : undefined,
   };
@@ -381,21 +441,17 @@ function summaryText(r, isUpdate) {
 }
 
 $('btn-import-cancel').addEventListener('click', () => $('dlg-import').close());
-$('btn-add-save').addEventListener('click', async () => {
-  const d = await api.pickDir();
-  if (d) $('f-saves').value = ($('f-saves').value.trim() + '\n' + d).trim();
-});
 
 /* ---------- pastas de save ---------- */
 function openSaves(g) {
   savesTarget = g;
   $('saves-title').textContent = 'Pastas de save de ' + g.name;
-  $('s-saves').value = g.saveDirs.join('\n');
+  gameSaves.set(g.saveDirs, g.id);
   $('dlg-saves').showModal();
 }
 $('form-saves').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  const dirs = $('s-saves').value.split('\n').map((s) => s.trim()).filter(Boolean);
+  const dirs = gameSaves.get();
   try {
     await api.setSaveDirs(savesTarget.id, dirs);
     $('dlg-saves').close();
@@ -403,10 +459,6 @@ $('form-saves').addEventListener('submit', async (ev) => {
   } catch (e) { toast(cleanError(e)); }
 });
 $('btn-saves-cancel').addEventListener('click', () => $('dlg-saves').close());
-$('btn-saves-pick').addEventListener('click', async () => {
-  const d = await api.pickDir();
-  if (d) $('s-saves').value = ($('s-saves').value.trim() + '\n' + d).trim();
-});
 
 /* ---------- remover da biblioteca ---------- */
 function openRemove(g) {
@@ -440,10 +492,53 @@ window.addEventListener('drop', (e) => {
 });
 
 /* ---------- pasta dos ZIPs ---------- */
+async function useCloudFolder(folder) {
+  $('dlg-zips').close();
+  $('cloud-bar').hidden = true;
+  showBusy('Preparando a pasta dos ZIPs…');
+  $('busy-text').dataset.base = 'Levando os ZIPs para a nova pasta…';
+  try {
+    const r = await api.setZipsRoot(folder.target, $('z-move').checked);
+    toast(`Pronto! Os ZIPs agora ficam em ${folder.target}. ${folder.kind === 'drive' ? 'O Google Drive' : 'O MEGA'} envia para a nuvem sozinho` + (r.moved > 0 ? ` (${r.moved} ZIP(s) copiado(s)).` : '.'), 10000);
+  } catch (e) { toast(cleanError(e)); }
+  hideBusy();
+  refresh();
+}
+
 async function openZips() {
   const z = await api.getZipsRoot();
   $('z-current').textContent = 'Pasta atual: ' + z.zipsRoot + (z.isDefault ? ' (padrão, só neste PC)' : '');
+  const box = $('z-detected');
+  box.replaceChildren();
+  const found = await api.detectCloud();
+  for (const f of found) {
+    box.append(el('div', { class: 'cloud-row' },
+      el('span', { class: 'save-path' }, `${f.kind === 'drive' ? 'Usar meu Google Drive' : 'Usar meu MEGA'}`, el('small', {}, f.target)),
+      el('button', { class: 'btn small primary', onclick: () => useCloudFolder(f) }, 'Usar'),
+    ));
+  }
+  if (!found.some((f) => f.kind === 'drive')) {
+    box.append(el('div', { class: 'cloud-row' },
+      el('span', { class: 'save-path' }, 'Google Drive para computador não encontrado', el('small', {}, 'Instale, entre na sua conta e abra esta janela de novo.')),
+      el('button', { class: 'btn small', onclick: () => api.openUrl('https://www.google.com/drive/download/') }, 'Baixar'),
+    ));
+  }
   $('dlg-zips').showModal();
+}
+
+/** Na primeira vez, se o Drive/MEGA existir neste PC, oferece usá-lo para os ZIPs. */
+async function suggestCloud() {
+  try {
+    const z = await api.getZipsRoot();
+    if (!z.isDefault || z.promptDismissed) return;
+    const found = await api.detectCloud();
+    const f = found[0];
+    if (!f) return;
+    $('cloud-text').textContent = `Encontrei o ${f.kind === 'drive' ? 'Google Drive' : 'MEGA'} neste PC. Quer guardar os ZIPs nele (pasta Central de Jogos › ZIPs) para ficarem na nuvem?`;
+    $('btn-cloud-yes').onclick = () => useCloudFolder(f);
+    $('btn-cloud-no').onclick = async () => { $('cloud-bar').hidden = true; await api.dismissCloudPrompt(); };
+    $('cloud-bar').hidden = false;
+  } catch { /* sem sugestão */ }
 }
 $('btn-zips').addEventListener('click', openZips);
 $('btn-zips-cancel').addEventListener('click', () => $('dlg-zips').close());
@@ -461,7 +556,30 @@ $('btn-zips-pick').addEventListener('click', async () => {
   refresh();
 });
 
+/* ---------- versão e atualização do app ---------- */
+function showUpdate(u) {
+  const bar = $('update-bar'), text = $('update-text'), btn = $('btn-update-install');
+  btn.hidden = true;
+  if (u.state === 'downloading') { bar.hidden = false; text.textContent = `Baixando a versão ${u.version || 'nova'}… ${u.percent || 0}%`; }
+  else if (u.state === 'ready') { bar.hidden = false; text.textContent = `A versão ${u.version} está pronta. Ela também é instalada sozinha quando você fechar o app.`; btn.hidden = false; }
+  else if (u.state === 'checking') { bar.hidden = false; text.textContent = 'Procurando atualizações…'; }
+  else {
+    bar.hidden = true;
+    if (u.state === 'none') toast('Você já está na versão mais recente.');
+    if (u.state === 'dev') toast('As atualizações só funcionam no app instalado.');
+    if (u.state === 'error') toast('Não consegui verificar atualizações: ' + u.message);
+  }
+}
+api.onUpdate(showUpdate);
+$('btn-version').addEventListener('click', () => api.checkUpdate().catch((e) => toast(cleanError(e))));
+$('btn-update-install').addEventListener('click', () => api.installUpdate().catch((e) => toast(cleanError(e))));
+(async () => {
+  $('btn-version').textContent = 'v' + (await api.appVersion());
+  const u = await api.getUpdate();
+  if (u && (u.state === 'downloading' || u.state === 'ready')) showUpdate(u);
+})();
+
 $('btn-add').addEventListener('click', pickNew);
 $('btn-add-empty').addEventListener('click', pickNew);
-(async () => { await refreshAccount(); await refresh(); })();
+(async () => { await refreshAccount(); await refresh(); await suggestCloud(); })();
 })();

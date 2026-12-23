@@ -91,3 +91,14 @@ export async function backupSaves(
   }
   return dest;
 }
+
+/** Situação de uma pasta ou arquivo de save neste PC (para a tela de configuração). */
+export function inspectSaveDir(dir: string, installDir: string): { resolved: string; exists: boolean; isFile: boolean } {
+  const resolved = resolveSaveDir(dir, installDir);
+  try {
+    const st = fs.statSync(resolved);
+    return { resolved, exists: true, isFile: st.isFile() };
+  } catch {
+    return { resolved, exists: false, isFile: false };
+  }
+}

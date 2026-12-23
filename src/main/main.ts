@@ -3,14 +3,15 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
+import { autoUpdater } from 'electron-updater';
 import { Cloud, CloudConfig } from './cloud';
 import { importGame, inspectZip, Roots, uninstallGame } from './importer';
 import { Library } from './library';
-import { countExistingSaveDirs, toPortable, validateSaveDir } from './saves';
+import { countExistingSaveDirs, inspectSaveDir, toPortable, validateSaveDir } from './saves';
 import { CloudSave, ConflictChoice, SaveSync } from './savesync';
 import { CloudGame, Game, GameView, ImportRequest } from './types';
 import { waitForGameExit } from './watcher';
-import { checkWritable, findZip, loadSettings, moveZips, saveSettings } from './zips';
+import { candidateRoots, checkWritable, detectCloudFolders, findZip, loadSettings, moveZips, saveSettings } from './zips';
 
 let win: BrowserWindow | null = null;
 let lib: Library;
@@ -174,6 +175,7 @@ async function launch(id: string): Promise<void> {
         g = r.game;
         lib.upsert(g);
         if (r.outcome === 'downloaded') emit('toast', `Save de ${g.name} atualizado a partir da nuvem.`);
+        if (r.skipped) emit('toast', `${r.skipped} arquivo(s) do save da nuvem não tinham pasta correspondente neste PC. Confira "Pastas de save" do jogo.`, );
       } catch (e) {
         if (cleanMessage(e) === 'Cancelado.') throw e;
         emit('toast', `Sem sincronizar o save agora (${cleanMessage(e)}). Abrindo o jogo mesmo assim.`);
@@ -194,6 +196,38 @@ async function launch(id: string): Promise<void> {
     gameState(id, 'idle');
     throw e;
   }
+}
+
+/* ---------- atualização automática do app ---------- */
+
+let lastUpdate: { state: string; version?: string; percent?: number; message?: string } = { state: 'idle' };
+let manualCheck = false;
+
+function emitUpdate(u: typeof lastUpdate): void {
+  lastUpdate = u;
+  emit('update:state', u);
+}
+
+function setupUpdates(): void {
+  if (!app.isPackaged) return; // só no app instalado
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-available', (i) => emitUpdate({ state: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => emitUpdate({ state: 'downloading', version: lastUpdate.version, percent: Math.round(p.percent) }));
+  autoUpdater.on('update-downloaded', (i) => emitUpdate({ state: 'ready', version: i.version }));
+  autoUpdater.on('update-not-available', () => {
+    if (manualCheck) emitUpdate({ state: 'none' });
+    manualCheck = false;
+  });
+  autoUpdater.on('error', (e) => {
+    logError('atualização', e);
+    // Verificações automáticas falham em silêncio; só avisa quando o usuário pediu.
+    if (manualCheck) emitUpdate({ state: 'error', message: cleanMessage(e) });
+    manualCheck = false;
+  });
+  const check = () => void autoUpdater.checkForUpdates().catch((e) => logError('atualização', e));
+  setTimeout(check, 10_000);
+  setInterval(check, 4 * 60 * 60 * 1000);
 }
 
 /* ---------- janela e comandos ---------- */
@@ -240,6 +274,45 @@ function registerIpc(): void {
     const r = await dialog.showOpenDialog(win!, { title: title || 'Escolha a pasta de saves', properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
+  ipcMain.handle('file:pick', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Escolha o arquivo de save', properties: ['openFile'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+
+  /** Para a tela de saves: cada pasta/arquivo existe neste PC? É arquivo ou pasta? */
+  ipcMain.handle('saves:inspect', (_e, id: string | null, dirs: string[]) => {
+    const g = id ? lib.get(id) : undefined;
+    return dirs.map((d) => (g ? inspectSaveDir(d, g.installDir) : { resolved: d, exists: null, isFile: false }));
+  });
+
+  ipcMain.handle('saves:open', (_e, id: string, dir: string) => {
+    const g = lib.get(id);
+    if (!g) return;
+    const info = inspectSaveDir(dir, g.installDir);
+    if (!info.exists) throw new Error('Essa pasta ainda não existe. Ela é criada quando o jogo salva pela primeira vez.');
+    return info.isFile ? shell.showItemInFolder(info.resolved) : shell.openPath(info.resolved);
+  });
+
+  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('update:get', () => lastUpdate);
+  ipcMain.handle('update:check', async () => {
+    if (!app.isPackaged) return { state: 'dev' };
+    manualCheck = true;
+    emitUpdate({ state: 'checking' });
+    try {
+      const r = await autoUpdater.checkForUpdates();
+      if (!r) emitUpdate({ state: 'none' });
+    } catch (e) {
+      manualCheck = false;
+      emitUpdate({ state: 'error', message: cleanMessage(e) });
+    }
+    return lastUpdate;
+  });
+  ipcMain.handle('update:install', () => {
+    if (running.size > 0) throw new Error('Feche os jogos abertos antes de atualizar o app.');
+    setImmediate(() => autoUpdater.quitAndInstall());
+  });
+
   ipcMain.handle('zip:inspect', (_e, zipPath: string) => inspectZip(zipPath));
 
   /* instalar / atualizar / desinstalar */
@@ -340,7 +413,24 @@ function registerIpc(): void {
     await refreshCloudGames();
   });
 
-  ipcMain.handle('zips:get', () => ({ zipsRoot: roots.zipsRoot, isDefault: roots.zipsRoot === defaultZipsRoot }));
+  ipcMain.handle('zips:get', () => ({
+    zipsRoot: roots.zipsRoot,
+    isDefault: roots.zipsRoot === defaultZipsRoot,
+    promptDismissed: !!loadSettings(settingsFile).cloudPromptDismissed,
+  }));
+
+  ipcMain.handle('zips:detect', () =>
+    detectCloudFolders(candidateRoots({ platform: process.platform, home: app.getPath('home'), documents: app.getPath('documents') })),
+  );
+
+  ipcMain.handle('zips:dismiss', () => saveSettings(settingsFile, { ...loadSettings(settingsFile), cloudPromptDismissed: true }));
+
+  /** Só abre as páginas de download dos programas de sincronização. */
+  ipcMain.handle('app:open-url', (_e, url: string) => {
+    const allowed = ['https://www.google.com/drive/download/', 'https://mega.io/desktop'];
+    if (!allowed.includes(url)) throw new Error('Endereço não permitido.');
+    return shell.openExternal(url);
+  });
 
   ipcMain.handle('zips:set', async (_e, newRoot: string, move: boolean) => {
     const dir = path.resolve(newRoot);
@@ -435,6 +525,7 @@ if (!gotLock) {
 
     registerIpc();
     createWindow();
+    setupUpdates();
     if (problems.length) dialog.showErrorBox('Central de Jogos', problems.join('\n\n') + `\n\nDetalhes em: ${logFile}`);
 
     if (cloud.configured && (await cloud.email().catch(() => null))) void afterLogin().catch((e) => logError('afterLogin', e));

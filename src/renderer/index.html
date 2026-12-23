@@ -10,6 +10,7 @@
 <body>
   <header class="top">
     <h1>Central de Jogos</h1>
+    <button class="link" id="btn-version" title="Buscar atualizações"></button>
     <span class="count" id="count"></span>
     <button class="btn ghost small" id="btn-zips" title="Pasta onde ficam os ZIPs dos jogos">Pasta dos ZIPs</button>
     <div class="account">
@@ -18,6 +19,10 @@
     </div>
     <button class="btn primary" id="btn-add">Adicionar jogo</button>
   </header>
+
+  <div id="update-bar" class="update-bar" hidden><span id="update-text"></span><button class="btn small primary" id="btn-update-install" hidden>Reiniciar e atualizar</button></div>
+
+  <div id="cloud-bar" class="update-bar" hidden><span id="cloud-text"></span><span class="bar-actions"><button class="btn small ghost" id="btn-cloud-no">Agora não</button><button class="btn small primary" id="btn-cloud-yes">Usar</button></span></div>
 
   <main>
     <section id="grid" class="grid" aria-live="polite"></section>
@@ -49,10 +54,10 @@
         <select id="f-exe"></select>
       </label>
 
-      <label>Pastas de save <small>uma por linha; aceita %APPDATA%</small>
-        <textarea id="f-saves" rows="3" placeholder="%APPDATA%\NomeDoJogo"></textarea>
-      </label>
-      <button type="button" class="btn ghost small" id="btn-add-save">Escolher pasta de save</button>
+      <div class="field">
+        <span class="field-label">Pastas ou arquivos de save <small>um jogo pode ter vários; dá para ajustar depois</small></span>
+        <div id="imp-saves"></div>
+      </div>
 
       <p class="hint" id="import-hint"></p>
       <div class="progress" id="progress" hidden><div id="progress-bar"></div><span id="progress-text"></span></div>
@@ -69,10 +74,8 @@
   <dialog id="dlg-saves">
     <form method="dialog" id="form-saves">
       <h2 id="saves-title">Pastas de save</h2>
-      <label>Uma pasta por linha
-        <textarea id="s-saves" rows="4"></textarea>
-      </label>
-      <button type="button" class="btn ghost small" id="btn-saves-pick">Escolher pasta</button>
+      <p class="hint">Adicione todas as pastas ou arquivos onde o jogo guarda o progresso. Tudo isso é enviado para a nuvem junto.</p>
+      <div id="gs-saves"></div>
       <div class="actions">
         <button type="button" class="btn ghost" id="btn-saves-cancel">Cancelar</button>
         <button type="submit" class="btn primary">Salvar</button>
@@ -141,10 +144,11 @@
       <h2>Pasta dos ZIPs</h2>
       <p class="hint">Aqui ficam as cópias dos ZIPs para reinstalar os jogos. Escolha uma pasta <strong>dentro do Google Drive</strong> (pelo Google Drive para computador), por exemplo <em>Meu Drive\Central de Jogos\ZIPs</em>. Em outro PC, escolha a mesma pasta e os jogos da sua conta aparecem prontos para instalar.</p>
       <p class="file" id="z-current"></p>
+      <div id="z-detected" class="save-list"></div>
       <label class="check"><input type="checkbox" id="z-move" checked> Levar para a nova pasta os ZIPs que já estão guardados</label>
       <div class="actions">
         <button type="button" class="btn ghost" id="btn-zips-cancel">Fechar</button>
-        <button type="button" class="btn primary" id="btn-zips-pick">Escolher pasta…</button>
+        <button type="button" class="btn" id="btn-zips-pick">Escolher outra pasta…</button>
       </div>
     </form>
   </dialog>

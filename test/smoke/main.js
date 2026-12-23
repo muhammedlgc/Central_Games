@@ -9,6 +9,8 @@ const yazl = require('yazl');
 const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'cj-smoke-'));
 app.setPath('userData', ud);
 app.setPath('documents', path.join(ud, 'Documentos'));
+app.setPath('home', path.join(ud, 'Casa'));
+fs.mkdirSync(path.join(ud, 'Casa', 'Google Drive'), { recursive: true }); // finge que o Google Drive está instalado
 if (process.env.CJ_NO_SANDBOX) app.commandLine.appendSwitch('no-sandbox');
 // Nuvem configurada com valores de teste (não faz nenhuma conexão sem você clicar em Entrar)
 fs.writeFileSync(path.join(ud, 'nuvem.json'), JSON.stringify({ url: 'https://exemplo.supabase.co', key: 'sb_publishable_chave_de_teste_000000' }));
@@ -75,11 +77,39 @@ app.on('browser-window-created', (_e, win) => {
         const reinst = (await window.api.listGames())[0];
         return JSON.stringify({ cards, desinstalado: !depois.installed, reinstalado: reinst.installed });
       })()`));
+      // Tela de saves: adicionar dois caminhos digitados e conferir que aparecem na lista
+      const sv = JSON.parse(await wc.executeJavaScript(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        [...document.querySelectorAll('.menu-list button')].find((b) => b.textContent.includes('Pastas de save')).click();
+        await wait(400);
+        const input = document.querySelector('#gs-saves .save-typed input');
+        for (const v of ['%APPDATA%/MeuJogo', 'C:/Users/Teste/Documents/MeuJogo/config.ini']) {
+          input.value = v; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(200);
+        }
+        return JSON.stringify({ aberto: document.getElementById('dlg-saves').open, linhas: document.querySelectorAll('#gs-saves .save-row').length });
+      })()`));
+      // Pasta dos ZIPs: o app deve achar o "Google Drive" falso e configurar a pasta com um clique
+      if (process.env.CJ_SHOT3) setTimeout(async () => { fs.writeFileSync(process.env.CJ_SHOT3, (await wc.capturePage()).toPNG()); }, 1500);
+      const dz = JSON.parse(await wc.executeJavaScript(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        document.getElementById('dlg-saves').close();
+        const sugestao = !document.getElementById('cloud-bar').hidden;
+        document.getElementById('btn-zips').click(); await wait(600);
+        const botoes = [...document.querySelectorAll('#z-detected .cloud-row button')].map((b) => b.textContent);
+        window.__antes = true;
+        if (window.__pausa) await window.__pausa();
+        const usar = document.querySelector('#z-detected .cloud-row button.primary');
+        await wait(1500); usar.click(); await wait(1500);
+        const z = await window.api.getZipsRoot();
+        return JSON.stringify({ sugestao, botoes, zipsRoot: z.zipsRoot, padrao: z.isDefault });
+      })()`));
+      const dzOk = dz.sugestao && dz.botoes.includes('Usar') && !dz.padrao && /Google Drive[\\/]Central de Jogos[\\/]ZIPs$/.test(dz.zipsRoot) && fs.existsSync(dz.zipsRoot);
+      if (process.env.CJ_SHOT2) { await new Promise((r) => setTimeout(r, 300)); fs.writeFileSync(process.env.CJ_SHOT2, (await wc.capturePage()).toPNG()); }
       if (process.env.CJ_SHOT) { await new Promise((r) => setTimeout(r, 500)); fs.writeFileSync(process.env.CJ_SHOT, (await wc.capturePage()).toPNG()); }
       const ok = r.api === 'object' && r.vazioVisivel && r.zips && r.conta &&
         j.insp[0] === 'jogo.exe' && j.antes.n === 1 && j.antes.instalado && j.antes.zipCopiado &&
-        k.cards === 1 && k.desinstalado && k.reinstalado;
-      finish(ok, ok ? 'interface, importar, desinstalar e reinstalar funcionam ' + JSON.stringify({ ...r, ...k }) : 'estado inesperado ' + JSON.stringify({ r, j, k }));
+        k.cards === 1 && k.desinstalado && k.reinstalado && sv.aberto && sv.linhas === 3 && dzOk;
+      finish(ok, ok ? 'interface, importar, desinstalar e reinstalar funcionam ' + JSON.stringify({ ...r, ...k, ...sv, drive: dz }) : 'estado inesperado ' + JSON.stringify({ r, j, k, sv, dz }));
     } catch (e) { finish(false, String(e)); }
   });
 });
